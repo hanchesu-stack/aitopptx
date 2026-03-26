@@ -1,5 +1,5 @@
 import streamlit as st
-import google.generativeai as genai
+from google import genai
 from pptx import Presentation
 import json
 import io
@@ -17,7 +17,7 @@ def create_ppt(topic, slides_data):
     
     title.text = topic
     # 預設署名
-    subtitle.text = "製作：蘇漢哲 老師\n(由 AI 輔助生成)"
+    subtitle.text = "製作：__蘇漢哲__老師\n(由 AI 輔助生成)"
 
     # 建立內容投影片
     bullet_slide_layout = prs.slide_layouts[1]
@@ -41,16 +41,15 @@ def create_ppt(topic, slides_data):
 
 # --- 2. 呼叫 Gemini 產生簡報內容的函式 ---
 def generate_presentation_content(topic, api_key):
-    genai.configure(api_key=api_key)
-    # 使用 gemini-1.5-flash 模型，速度快且適合文本生成
-    model = genai.GenerativeModel('gemini-1.5-flash')
+    # 依照新版官方文件初始化 Client
+    client = genai.Client(api_key=api_key)
     
     prompt = f"""
     請為主題「{topic}」製作一份簡報大綱與內容。
     請嚴格使用 JSON 陣列格式回覆，不要包含任何其他說明文字、不要加上 markdown 的 ```json 標籤。
     每個物件必須包含兩個鍵值：
     - "title": 投影片的標題
-    - "content": 投影片的內容 (請使用條列式重點，各重點間用換行符號 \n 分隔)
+    - "content": 投影片的內容 (請使用條列式重點，各重點間用換行符號 \\n 分隔)
     
     範例格式：
     [
@@ -59,20 +58,26 @@ def generate_presentation_content(topic, api_key):
     ]
     """
     
-    response = model.generate_content(prompt)
-    text = response.text
-    
-    # 清理可能殘留的 markdown 標籤
-    text = re.sub(r"```json\n?", "", text)
-    text = re.sub(r"```\n?", "", text)
-    
     try:
+        # 使用你指定的新模型 gemini-3.1-flash-lite-preview 進行呼叫
+        response = client.models.generate_content(
+            model="gemini-3.1-flash-lite-preview",
+            contents=prompt
+        )
+        text = response.text
+        
+        # 清理可能殘留的 markdown 標籤，確保純 JSON 格式
+        text = re.sub(r"```json\n?", "", text)
+        text = re.sub(r"```\n?", "", text)
+        
         # 將 JSON 字串解析為 Python 字典列表
         slides_data = json.loads(text)
         return slides_data
-    except json.JSONDecodeError:
-        st.error("AI 回傳的格式解析失敗，請再試一次。")
-        st.write("原始回傳內容：", text)
+    except Exception as e:
+        st.error(f"AI 生成內容時發生錯誤：{e}")
+        # 若發生錯誤，嘗試印出原始文字方便除錯
+        if 'text' in locals():
+            st.write("原始回傳內容：", text)
         return None
 
 # --- 3. Streamlit 網頁介面 ---
